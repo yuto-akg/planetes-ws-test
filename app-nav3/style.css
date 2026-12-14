@@ -269,6 +269,19 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
 .mqtt-field { color: var(--muted); font-size: .9rem; }
 #mqtt-status[data-error="true"] { color: var(--accent); }
 #mqtt-last { overflow-wrap: anywhere; font-size: .85rem; }
+/* 本体とつなぐ */
+#hw-connect { margin-top: 10px; padding-inline: 18px; border: 1px solid #46464b; border-radius: 22px; font-size: .95rem; }
+#mqtt-summary { margin: 8px auto 0; max-width: 27em; }
+.connect-steps { margin: 10px 0 14px; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 14px; line-height: 1.5; }
+.connect-steps > li { counter-increment: step; position: relative; padding-left: 40px; }
+.connect-steps > li::before {
+  content: counter(step); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; background: #fff; color: #000; font-size: .85rem; font-weight: 700;
+}
+.connect-steps input { margin-bottom: 0; }
+#connect-submit { width: 100%; min-height: 50px; margin-top: 12px; border-radius: 25px; background: #fff; color: #000; font-weight: 650; }
+#connect-message:empty { display: none; }
+#connect-message { margin-bottom: 8px; }
 /* Mark 1 全方位連動 */
 .hw-quick { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
 .hw-quick button { flex: 1 1 0; max-width: 200px; min-height: 44px; }

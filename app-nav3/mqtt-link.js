@@ -4,8 +4,11 @@
 import { DEFAULT_SETTINGS, decide, shouldSend, validSettings } from './mqtt-mapping.js?v=nav3-std1';
 import * as N from './nav-mapping.js?v=nav3-std1';
 import * as C from './calib-store.js?v=nav3-std1';
+import { loadCode, saveCode, clearCode, cleanCode, retryDelay } from './connect-code.js?v=ui2-6';
+import { openSheet, closeSheet, keepFieldsVisible } from './sheet.js?v=ui1-8-full1';
 
-// 接続情報（秘密ではない）。パスワードはここにもどこにも保存しない。
+// 接続情報（秘密ではない）。パスワード（画面では「接続コード」）はここに書かない。
+// 利用者が入力し、つながったものだけを、その iPhone の中に保存する（connect-code.js）。
 const BROKER_URL = 'wss://rd6ce23e.ala.asia-southeast1.emqxsl.com:8084/mqtt';
 const USERNAME = 'planetes-web';
 const TOPIC = 'planetes/01/angle';
@@ -23,6 +26,13 @@ const ui = {
   quickToggle: byId('hw-toggle'),
   quickStop: byId('hw-stop'),
   password: byId('mqtt-password'),
+  open: byId('hw-connect'),
+  dialog: byId('connect-dialog'),
+  submit: byId('connect-submit'),
+  message: byId('connect-message'),
+  change: byId('connect-change'),
+  forget: byId('connect-forget'),
+  saved: byId('connect-saved'),
   connect: byId('mqtt-connect'),
   disconnect: byId('mqtt-disconnect'),
   enable: byId('mqtt-enable'),
@@ -56,6 +66,10 @@ const clientId = 'planetes-app-' + randomId();
 
 let client = null;
 let closing = null;      // 利用者が切断を要求したクライアント
+let started = false;     // 起動画面をタップしたか
+let autoConnect = true;  // 保存した接続コードで自動でつなぐか（切断・認証エラーのあとは止める）
+let retryCount = 0;
+let retryTimer = null;
 let connected = false;
 let enabled = false;
 let latest = null;       // 最新の 'planetes:needle' の detail（保留は常にこの1件だけ）
@@ -154,16 +168,26 @@ function refresh(note) {
   ui.connect.disabled = busy;
   ui.disconnect.disabled = !busy;
   ui.password.disabled = busy;
+  ui.submit.disabled = busy;
+  const code = loadCode();
+  ui.change.disabled = busy;
+  ui.change.textContent = code ? '接続コードを変える' : '接続コードを入力';
+  ui.forget.hidden = !code;
+  setText(ui.saved, code ? '接続コード：この iPhone に保存済み' : '接続コード：未入力');
+  ui.open.hidden = busy;
+  ui.open.textContent = code ? '本体につなぎ直す' : 'PLANETES 本体とつなぐ';
   ui.enable.disabled = !connected;
   ui.enable.checked = enabled;
   ui.legacy.hidden = mode() !== 'legacy';
   ui.nav.hidden = mode() !== 'mark1';
-  const label = mode() === 'legacy' ? '旧版±30°' : 'Mark 1';
   const state = !busy ? '未接続' : closing === client ? '切断中…' : !connected ? '接続中…' : enabled ? '接続済み · 送信中' : '接続済み · 送信停止中';
   setText(ui.status, note ? state + ' · ' + note : state);
   ui.status.dataset.error = String(Boolean(note) && !connected);
-  setText(ui.summary, client === null ? '' : 'ハードウェア連動（' + label + '）: ' + state.replace('接続済み · ', '') + (note ? ' · ' + note : ''));
-  ui.summary.hidden = client === null;
+  // つながった先は中継サーバーまで。本体に届いたかは分からないので「本体につながった」とは書かない。
+  const summary = closing === client && busy ? '切断しています…' : busy && !connected ? 'つないでいます…'
+    : enabled ? '針を連動中 · 動かないときは、インターネット共有と本体の電源を確認してください。' : connected ? '針を連動できます。' : '';
+  setText(ui.summary, note ?? summary);
+  ui.summary.hidden = !ui.summary.textContent;
   ui.quick.hidden = !connected;
   ui.quickToggle.textContent = enabled ? '連動を一時停止' : '針の連動を開始';
   ui.quickToggle.setAttribute('aria-pressed', String(enabled));
@@ -235,16 +259,18 @@ function release(target, note) {
   disableSending(note);
 }
 
-function connect() {
+// entered：入力欄の接続コード。無ければ保存済みのものを使う。
+function connect(entered) {
   if (client) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
   if (typeof window.mqtt?.connect !== 'function') {
     refresh('MQTT.jsを読み込めていません。');
     return;
   }
-  const password = ui.password.value;
-  if (password === '') {
-    refresh('パスワードを入力してください。');
-    ui.password.focus();
+  const password = entered ?? loadCode();
+  if (!password) {
+    openConnect();
     return;
   }
   const target = window.mqtt.connect(BROKER_URL, {
@@ -255,34 +281,90 @@ function connect() {
     clean: true,
     keepalive: 30,
     connectTimeout: 10000,
-    reconnectPeriod: 0,       // 自動再接続しない（パスワードを保持し続けないため）
+    reconnectPeriod: 0,       // MQTT.js には任せず、scheduleRetry で回数を決めてつなぎ直す
     queueQoSZero: false,      // 切断中の角度を溜めて、再接続後に古い指令を送らない
     resubscribe: false,
     timerVariant: 'native',   // Workerを使わない（CSPを広げない）
   });
   client = target;
-  ui.password.value = '';
   refresh();
   target.on('connect', () => {
     if (client !== target) return;
     connected = true;
-    forgetPassword(target);   // 再接続しないので、接続後は参照を残さない
-    refresh();
+    autoConnect = true;
+    retryCount = 0;
+    forgetPassword(target);   // つなぎ直すときは保存済みのものを読み直すので、参照を残さない
+    const kept = entered === undefined || saveCode(entered);   // つながったものだけを保存する
+    if (entered !== undefined) {
+      ui.password.value = '';
+      closeSheet(ui.dialog);
+    }
+    refresh(kept ? undefined : '針を連動できます。接続コードは保存できなかったので、次も入力が必要です。');
   });
   target.on('error', (error) => {
     const code = error?.code;
-    const note = code === 4 || code === 5 ? '認証エラー（code ' + code + '）' : 'エラー: ' + (error?.message || String(error));
+    const denied = code === 4 || code === 5;
+    if (client !== target) return;
     target.end(true);
-    release(target, note);
+    if (denied) autoConnect = false;   // 違うコードのまま繰り返さない
+    fail(target, denied ? '接続コードが違うようです。もう一度コピーして貼り付けてください。' : 'つながりませんでした。通信状況を確認してください。', denied);
   });
   target.on('close', () => {
+    if (client !== target) return;
     if (closing === target) release(target);
-    else release(target, connected ? '接続が切れました。再接続してください。' : '接続できませんでした。');
+    else fail(target, connected ? '接続が切れました。' : 'つながりませんでした。通信状況を確認してください。');
   });
   target.on('end', () => release(target));
 }
 
+// 思いがけず切れた・つながらなかったとき。保存済みのコードがあれば、間を空けてつなぎ直す。
+function fail(target, note, denied = false) {
+  release(target, note);
+  if (ui.dialog.open) {
+    setText(ui.message, note);
+    ui.message.dataset.error = 'true';
+    return;
+  }
+  if (denied) {
+    openConnect(note);
+    return;
+  }
+  scheduleRetry(note);
+}
+
+function scheduleRetry(note) {
+  const delay = retryDelay(retryCount);
+  if (!started || !autoConnect || document.hidden || !loadCode() || delay === null) return;
+  retryCount += 1;
+  refresh(note + ' 自動でつなぎ直します。');
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(resumeConnection, delay);
+}
+
+function resumeConnection() {
+  retryTimer = null;
+  if (!started || !autoConnect || client || document.hidden || ui.dialog.open || !loadCode()) return;
+  connect();
+}
+
+function openConnect(note = '') {
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  setText(ui.message, note);
+  ui.message.dataset.error = String(Boolean(note));
+  openSheet(ui.dialog, byId('connect-title'));
+}
+
+function submitCode() {
+  const code = cleanCode(ui.password.value);
+  ui.message.dataset.error = String(!code);
+  setText(ui.message, code ? 'つないでいます…' : '接続コードを貼り付けてください。');
+  if (code) connect(code);
+  else ui.password.focus();
+}
+
 function disconnect() {
+  autoConnect = false;   // 自分で切ったときは、勝手につなぎ直さない
   const target = client;
   if (!target) return;
   if (enabled && connected && target.connected) {
@@ -426,11 +508,46 @@ window.addEventListener('planetes:needle', (event) => {
   schedule();
 });
 
-ui.connect.addEventListener('click', connect);
+function connectByHand() {
+  autoConnect = true;
+  retryCount = 0;
+  if (loadCode()) connect();
+  else showConnect();
+}
+function showConnect() {
+  const settings = byId('settings-dialog');
+  if (settings.open) {
+    settings.close();
+    settings.classList.remove('sheet-visible');
+  }
+  openConnect();
+}
+ui.connect.addEventListener('click', connectByHand);
+ui.open.addEventListener('click', connectByHand);
+ui.change.addEventListener('click', showConnect);
 ui.disconnect.addEventListener('click', disconnect);
+ui.submit.addEventListener('click', submitCode);
+byId('connect-close').addEventListener('click', () => closeSheet(ui.dialog));
 ui.password.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') connect();
+  if (event.key === 'Enter' && !event.isComposing) submitCode();
 });
+ui.dialog.addEventListener('close', () => {
+  ui.password.value = '';
+  // 入力を途中でやめたら、その接続もやめる
+  if (client && !connected) disconnect();
+});
+ui.forget.addEventListener('click', () => {
+  const cleared = clearCode();
+  disconnect();
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  refresh(cleared ? '接続コードをこの iPhone から消しました。' : '接続コードを消せませんでした。');
+});
+window.addEventListener('planetes:start', () => {
+  started = true;
+  resumeConnection();
+}, { once: true });
+keepFieldsVisible(ui.dialog);
 ui.enable.addEventListener('change', () => {
   if (ui.enable.checked) enableSending();
   else stopNeedle();   // 送信を止めるだけでなく、動作中の針も止める（hold）
@@ -499,10 +616,18 @@ ui.navImport.addEventListener('click', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && enabled) stopNeedle();
+  if (document.hidden) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  } else {
+    retryCount = 0;
+    resumeConnection();
+  }
 });
 window.addEventListener('pagehide', () => {
   if (client) client.end(true);
 });
+window.addEventListener('pageshow', resumeConnection);
 
 // ---------- 初期化 ----------
 ui.range.value = String(DEFAULT_SETTINGS.range);

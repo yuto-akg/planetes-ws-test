@@ -21,7 +21,7 @@ byId('manage-spots').addEventListener('click', () => {
   settings.classList.remove('sheet-visible');
   showSpots('favorites');
 });
-for (const dialog of [spots, settings]) {
+for (const dialog of [spots, settings, byId('connect-dialog')]) {
   dialog.addEventListener('cancel', event => {
     event.preventDefault();
     closeSheet(dialog);
