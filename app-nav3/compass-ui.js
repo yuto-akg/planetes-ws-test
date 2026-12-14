@@ -22,15 +22,7 @@ const visibleReadings = {
   distance: byId('compass-distance'),
   heading: byId('device-heading'),
   needle: byId('needle-heading'),
-  destinationBearing: byId('destination-bearing'),
 };
-const compassPoints = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-// 純正と同じ「111° SE」の形。真北から時計回りの目的地の方位（端末の向きでは変わらない）。
-function formatBearing(degrees) {
-  if (!Number.isFinite(degrees)) return '—';
-  const rounded = Math.round(degrees) % 360;
-  return rounded + '° ' + compassPoints[Math.round(rounded / 45) % 8];
-}
 const events = ['deviceorientation', 'deviceorientationabsolute'];
 const debugFields = ['alpha', 'beta', 'gamma', 'webkitCompassHeading', 'webkitCompassAccuracy', 'absolute'];
 let route;
@@ -289,7 +281,6 @@ function render() {
   currentDestinationFull.hidden = !route?.destination;
   updateText(currentDestinationFull, route?.destination ? '使用中　' + destinationName : '');
   updateText(visibleReadings.bearing, route?.bearingText ?? '—');
-  updateText(visibleReadings.destinationBearing, formatBearing(route?.navigation?.bearingDegrees));
   updateText(visibleReadings.distance, route?.distanceText ?? '—');
   const rotate = angle !== null;
   const alignDial = mode === 'active' && portrait && trueHeading !== null &&
@@ -300,6 +291,7 @@ function render() {
     dialRotation = nextRotation;
   }
   updateText(visibleReadings.heading, trueHeading === null ? '—' : displayAngle(rotate ? -dialRotation : trueHeading));
+  // 大きな数字：スマホの正面から時計回りに、目的地まで何度ずれているか（0〜360°）。
   updateText(visibleReadings.needle, rotate ? displayAngle(calculateNeedleAngle(target, -dialRotation)) : '—');
   markerOrbit.hidden = !rotate;
   const canSignal = rotate && !document.hidden && !document.querySelector('dialog[open]');

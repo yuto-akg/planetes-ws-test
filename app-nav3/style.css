@@ -99,8 +99,8 @@ button:disabled { opacity: .45; cursor: default; }
 .level-reticle::after, .level-cross::after { left: calc(50% - .5px); height: 100%; width: 1px; top: 0; }
 .level-cross::before, .level-cross::after { background: #b0b0b0; }
 #current-destination-full { overflow-wrap: anywhere; padding: 4px 0 8px; }
-.destination-bearing { margin: 0; }
-#destination-bearing { font-size: clamp(3.6rem, 17vw, 6rem); font-weight: 220; line-height: 1.02; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.needle-heading { margin: 0; }
+#needle-heading { font-size: clamp(3.6rem, 17vw, 6rem); font-weight: 220; line-height: 1.02; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .distance span:last-child, .status { color: var(--muted); font-size: .85rem; line-height: 1.5; }
 .distance { margin-top: 2px; font-size: .95rem; }
 .current-position { margin: 14px auto 0; line-height: 1.5; }
@@ -259,7 +259,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; }
 @media (max-height: 710px) {
   .compass { padding-top: 6px; }
   .compass-face { margin-block: 8px 12px; }
-  #destination-bearing { font-size: clamp(2.8rem, 9svh, 4rem); }
+  #needle-heading { font-size: clamp(2.8rem, 9svh, 4rem); }
   .current-position { margin-top: 9px; }
 }
 /* ハードウェア連動（MQTT） */

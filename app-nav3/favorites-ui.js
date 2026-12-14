@@ -1,4 +1,4 @@
-import { loadFavorites, saveFavorites } from './favorites.js';
+import { loadFavorites, saveFavorites } from './favorites.js?v=ui2-4';
 import { validateDestination, validateCoordinates } from './destination.js?v=ui1-coordinates1';
 import { updateDestination } from './navigation-ui.js';
 import { parseCoordinate } from './coordinates.js?v=ui1-coordinates2';

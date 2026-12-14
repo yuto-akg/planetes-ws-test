@@ -1,4 +1,4 @@
-import { beginCompass } from './compass-ui.js?v=ui2-3';
+import { beginCompass } from './compass-ui.js?v=ui2-5';
 
 const splash = document.getElementById('startup');
 const main = document.querySelector('main');
@@ -37,7 +37,10 @@ splash.addEventListener('click', () => {
   if (entered) return;
   entered = true;
   // Safari の許可は、このタップの同期処理で開始する。
-  void beginCompass();
+  // 位置情報の許可は、方位センサーの許可に答えたあとに続けて求める（2つの画面を重ねない）。
+  beginCompass().finally(() => window.dispatchEvent(new Event('planetes:start')));
+  // 登録した内容を自動で消さないよう、ブラウザーに頼む（対応していなければ何もしない）。
+  navigator.storage?.persist?.().catch(() => {});
   cancelAnimationFrame(frame);
   splash.classList.add('startup-exit');
   const finish = () => {

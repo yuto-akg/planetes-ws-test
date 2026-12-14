@@ -11,6 +11,8 @@ const status = byId('status');
 const summary = byId('gps-summary');
 let mode = 'idle';
 let wantsWatch = true;
+// 起動画面をタップするまでは位置情報を求めない（許可の画面が PLANETES の文字に重ならないように）。
+let started = false;
 let freshnessTimer;
 const staleAfterMs = 60_000;
 
@@ -65,7 +67,7 @@ if (!window.isSecureContext || !navigator.geolocation) {
   const tracker = createLocationTracker(navigator.geolocation);
 
   function start(continuous) {
-    if (document.hidden || mode === 'once' || (continuous && mode === 'watch')) return;
+    if (!started || document.hidden || mode === 'once' || (continuous && mode === 'watch')) return;
     setMode(continuous ? 'watch' : 'once');
     showStatus(continuous ? '位置情報を継続監視しています。最初の測位を待っています。' : '単発で現在地を取得しています。',
       '現在地を取得中');
@@ -123,5 +125,8 @@ if (!window.isSecureContext || !navigator.geolocation) {
   document.addEventListener('visibilitychange', () => document.hidden ? suspend() : resumeWatch());
   window.addEventListener('pagehide', suspend);
   window.addEventListener('pageshow', resumeWatch);
-  resumeWatch();
+  window.addEventListener('planetes:start', () => {
+    started = true;
+    resumeWatch();
+  }, { once: true });
 }
